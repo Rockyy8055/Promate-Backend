@@ -1,0 +1,122 @@
+import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
+import { createClient } from '@supabase/supabase-js'
+import { corsHeaders, handleCors } from '../_shared/cors.ts'
+import { getUserFromRequest, getSupabaseClient, isAdmin } from '../_shared/supabase.ts'
+
+serve(async (req: Request) => {
+  const corsResponse = handleCors(req)
+  if (corsResponse) return corsResponse
+
+  try {
+    const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
+    const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
+
+    const { user, error: authError } = await getUserFromRequest(req, {
+      SUPABASE_URL,
+      SUPABASE_SERVICE_ROLE_KEY,
+      SUPABASE_ANON_KEY: '',
+      RAZORPAY_KEY_ID: '',
+      RAZORPAY_KEY_SECRET: '',
+    })
+
+    if (authError || !user) {
+      return new Response(
+        JSON.stringify({ error: 'Unauthorized' }),
+        { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      )
+    }
+
+    const adminCheck = await isAdmin(user.id, { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, SUPABASE_ANON_KEY: '', RAZORPAY_KEY_ID: '', RAZORPAY_KEY_SECRET: '' })
+    if (!adminCheck) {
+      return new Response(
+        JSON.stringify({ error: 'Admin access required' }),
+        { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      )
+    }
+
+    const supabase = getSupabaseClient(
+      { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, SUPABASE_ANON_KEY: '', RAZORPAY_KEY_ID: '', RAZORPAY_KEY_SECRET: '' },
+      true
+    )
+
+    const url = new URL(req.url)
+    const page = parseInt(url.searchParams.get('page') || '1')
+    const limit = parseInt(url.searchParams.get('limit') || '20')
+    const user_id = url.searchParams.get('user_id')
+    const type = url.searchParams.get('type')
+    const source = url.searchParams.get('source')
+    const date_from = url.searchParams.get('date_from')
+    const date_to = url.searchParams.get('date_to')
+
+    const offset = (page - 1) * limit
+
+    let query = supabase
+      .from('transactions')
+      .select(`
+        id,
+        amount,
+        type,
+        source,
+        description,
+        razorpay_order_id,
+        razorpay_payment_id,
+        balance_before,
+        balance_after,
+        created_at,
+        user:users (id, phone, profiles (name)),
+        task:tasks (id, title, status)
+      `, { count: 'exact' })
+
+    if (user_id) {
+      query = query.eq('user_id', user_id)
+    }
+    if (type) {
+      query = query.eq('type', type)
+    }
+    if (source) {
+      query = query.eq('source', source)
+    }
+    if (date_from) {
+      query = query.gte('created_at', date_from)
+    }
+    if (date_to) {
+      query = query.lte('created_at', date_to)
+    }
+
+    query = query.range(offset, offset + limit - 1).order('created_at', { ascending: false })
+
+    const { data: transactions, error: txnError, count } = await query
+
+    if (txnError) {
+      return new Response(
+        JSON.stringify({ error: 'Failed to fetch transactions', message: txnError.message }),
+        { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      )
+    }
+
+    // Get summary stats
+    const { data: stats } = await supabase
+      .rpc('get_transaction_stats')
+
+    return new Response(
+      JSON.stringify({
+        success: true,
+        data: transactions,
+        pagination: {
+          page,
+          limit,
+          total: count,
+          total_pages: Math.ceil((count || 0) / limit),
+        },
+        stats: stats || {},
+      }),
+      { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+    )
+  } catch (error: any) {
+    console.error('Admin get transactions error:', error)
+    return new Response(
+      JSON.stringify({ error: 'Internal server error', message: error?.message }),
+      { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+    )
+  }
+})

@@ -1,0 +1,22 @@
+{
+  "compilerOptions": {
+    "allowJs": true,
+    "lib": ["deno.window"]
+  },
+  "importMap": "./supabase/functions/import_map.json",
+  "tasks": {
+    "serve": "supabase functions serve --env-file .env.local",
+    "deploy": "supabase functions deploy --all",
+    "deploy:calc": "supabase functions deploy calculate_price",
+    "deploy:tasks": "supabase functions deploy create_task && supabase functions deploy accept_task && supabase functions deploy start_task && supabase functions deploy complete_task && supabase functions deploy cancel_task && supabase functions deploy get_nearby_tasks",
+    "deploy:wallet": "supabase functions deploy wallet_recharge && supabase functions deploy wallet_withdraw",
+    "deploy:payment": "supabase functions deploy razorpay_create_order && supabase functions deploy razorpay_verify",
+    "deploy:admin": "supabase functions deploy admin_get_users && supabase functions deploy admin_get_tasks && supabase functions deploy admin_block_user && supabase functions deploy admin_wallet_adjust && supabase functions deploy admin_get_transactions && supabase functions deploy admin_get_dashboard",
+    "db:push": "supabase db push",
+    "db:reset": "supabase db reset",
+    "db:migration": "supabase migration new",
+    "secrets:set": "supabase secrets set",
+    "secrets:list": "supabase secrets list",
+    "logs": "supabase functions logs"
+  }
+}
